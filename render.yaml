@@ -1,14 +1,8 @@
 # CodeAtlas AI (RepoIQ) — Render Blueprint
-# Note: Render allows only ONE free Postgres. Use Neon free DB and paste DATABASE_URL below.
-# Redis: Render Key Value free may be unavailable — use Upstash free Redis if needed.
+# Free tier limits: 1 Postgres + 1 Key Value already used by workspace.
+# Paste DATABASE_URL + REDIS_URL from existing Render resources (or Neon/Upstash).
 
 services:
-  - type: keyvalue
-    name: codeatlas-redis
-    plan: free
-    maxmemoryPolicy: noeviction
-    ipAllowList: []
-
   - type: web
     name: codeatlas-api
     runtime: docker
@@ -23,10 +17,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
-        fromService:
-          name: codeatlas-redis
-          type: keyvalue
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
@@ -53,10 +44,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
-        fromService:
-          name: codeatlas-redis
-          type: keyvalue
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: REPOS_PATH
