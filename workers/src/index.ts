@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import http from "node:http";
 import path from "node:path";
 
 dotenv.config({ path: path.resolve(process.cwd(), "../.env") });
@@ -30,6 +31,17 @@ worker.on("completed", (job) => {
 worker.on("failed", (job, err) => {
   console.error(`Indexing failed: ${job?.id}`, err);
 });
+
+// Health endpoint so this can run as a free Render *web* service
+const port = Number(process.env.PORT || 10000);
+http
+  .createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: "ok", service: "workers" }));
+  })
+  .listen(port, () => {
+    console.log(`CodeAtlas workers health listening on :${port}`);
+  });
 
 console.log("CodeAtlas workers started — listening for indexing jobs");
 

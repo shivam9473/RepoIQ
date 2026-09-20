@@ -1,6 +1,5 @@
-# CodeAtlas AI (RepoIQ) — Render Blueprint (API only on free tier)
-# Workers need a paid instance on Render — deploy separately later.
-# Reuse existing payledger-db + codeatlas-redis connection strings.
+# CodeAtlas AI (RepoIQ) — API + indexing worker as free web services
+# (Render free has no background workers; worker runs as a web service with /health)
 
 services:
   - type: web
@@ -27,6 +26,24 @@ services:
       - key: API_URL
         sync: false
       - key: CORS_ORIGIN
+        sync: false
+      - key: REPOS_PATH
+        value: /tmp/repos
+
+  - type: web
+    name: codeatlas-worker
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./workers/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: REPOS_PATH
         value: /tmp/repos
