@@ -1,0 +1,14 @@
+[build]
+  base = "."
+  command = "npm ci && npm run build -w shared && npm run build -w frontend"
+  publish = "frontend/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Set in Netlify UI:
+  # VITE_API_URL = https://codeatlas-api-xxxx.onrender.com
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
