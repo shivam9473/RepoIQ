@@ -1,12 +1,6 @@
 # CodeAtlas AI (RepoIQ) — Render Blueprint
-# Deploy: dashboard.render.com → New → Blueprint → this repo
-# Needs: free Postgres + paid/free Key Value (Redis) — Redis required for BullMQ workers
-
-databases:
-  - name: codeatlas-db
-    plan: free
-    databaseName: codeatlas
-    user: codeatlas
+# Note: Render allows only ONE free Postgres. Use Neon free DB and paste DATABASE_URL below.
+# Redis: Render Key Value free may be unavailable — use Upstash free Redis if needed.
 
 services:
   - type: keyvalue
@@ -27,9 +21,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: codeatlas-db
-          property: connectionString
+        sync: false
       - key: REDIS_URL
         fromService:
           name: codeatlas-redis
@@ -59,9 +51,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: codeatlas-db
-          property: connectionString
+        sync: false
       - key: REDIS_URL
         fromService:
           name: codeatlas-redis
