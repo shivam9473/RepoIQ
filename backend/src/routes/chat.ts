@@ -3,7 +3,7 @@ import { z } from "zod";
 import { query } from "../db/pool.js";
 import { requireAuth } from "../middleware/auth.js";
 import { embedQuery } from "@codeatlas/embedding-service";
-import { searchVectors } from "@codeatlas/vector-service";
+import { searchVectors, type SearchHit } from "@codeatlas/vector-service";
 import { streamRagAnswer, type RagContextChunk } from "@codeatlas/ai-service";
 
 export const chatRouter = Router();
@@ -128,8 +128,8 @@ async function retrieveContext(repositoryId: string, question: string): Promise<
   const hits = await searchVectors(repositoryId, embedded.embedding, 8);
 
   const fromVectors = hits
-    .filter((h) => h.metadata?.content && String(h.metadata.content).trim().length > 0)
-    .map((h) => ({
+    .filter((h: SearchHit) => h.metadata?.content && String(h.metadata.content).trim().length > 0)
+    .map((h: SearchHit) => ({
       filePath: h.metadata.filePath,
       name: h.metadata.name,
       kind: h.metadata.kind,

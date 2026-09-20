@@ -1,5 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
+export function apiBase() {
+  return API_BASE.replace(/\/$/, "");
+}
+
+export function authUrl(path: string) {
+  return `${apiBase()}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export async function api<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {}
