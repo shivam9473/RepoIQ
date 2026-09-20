@@ -121,7 +121,7 @@ reposRouter.post("/import", async (req, res) => {
     `INSERT INTO repositories (
       user_id, github_id, full_name, name, owner, description, default_branch,
       is_private, language, clone_url, html_url, status, progress, status_message
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',0,'Queued for indexing')
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',0,'Queued — worker may take up to ~1 min on free tier')
     ON CONFLICT (user_id, github_id) DO UPDATE SET
       description = EXCLUDED.description,
       status = 'pending',
