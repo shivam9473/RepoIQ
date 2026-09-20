@@ -23,6 +23,16 @@ export function getIndexingQueue() {
   return indexingQueue;
 }
 
+async function wakeWorker() {
+  const wakeUrl = (process.env.WORKER_WAKE_URL || "").replace(/\/$/, "");
+  if (!wakeUrl) return;
+  // Free-tier cold start can take 30–60s — hit health a few times without blocking the request.
+  const ping = () => fetch(`${wakeUrl}/health`).catch(() => undefined);
+  void ping();
+  setTimeout(() => void ping(), 5_000);
+  setTimeout(() => void ping(), 20_000);
+}
+
 export async function enqueueIndexing(repositoryId: string, userId: string) {
   const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
   try {
@@ -31,26 +41,19 @@ export async function enqueueIndexing(repositoryId: string, userId: string) {
       "index-repository",
       { repositoryId, userId },
       {
-        attempts: 2,
+        attempts: 3,
+        backoff: { type: "exponential", delay: 8_000 },
         removeOnComplete: 100,
         removeOnFail: 50,
       }
     );
 
-    // Free-tier workers sleep — ping health to wake them for pending jobs
-    const wakeUrl = (process.env.WORKER_WAKE_URL || "").replace(/\/$/, "");
-    if (wakeUrl) {
-      void fetch(`${wakeUrl}/health`).catch(() => undefined);
-    }
-
+    wakeWorker();
     return { queued: true as const };
   } catch (error) {
     console.warn("Queue unavailable, will rely on workers or inline fallback", error);
     void redisUrl;
-    const wakeUrl = (process.env.WORKER_WAKE_URL || "").replace(/\/$/, "");
-    if (wakeUrl) {
-      void fetch(`${wakeUrl}/health`).catch(() => undefined);
-    }
+    wakeWorker();
     return { queued: false as const };
   }
 }
