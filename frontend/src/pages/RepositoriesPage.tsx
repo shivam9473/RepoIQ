@@ -35,25 +35,6 @@ export function RepositoriesPage() {
       query.state.data?.some((r) => !["ready", "failed"].includes(r.status)) ? 3000 : false,
   });
 
-  const githubQuery = useQuery({
-    queryKey: ["github-repos"],
-    queryFn: async () => {
-      const res = await api<{ success: boolean; data: Array<{
-        id: number;
-        full_name: string;
-        description: string | null;
-        private: boolean;
-        language: string | null;
-        default_branch: string;
-        clone_url: string;
-        html_url: string;
-        name: string;
-        owner: { login: string };
-      }> }>("/api/repos/github/list", { token });
-      return res.data;
-    },
-  });
-
   const importMutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
       const res = await api<{ success: boolean; data: Repo }>("/api/repos/import", {
@@ -103,37 +84,6 @@ export function RepositoriesPage() {
           </button>
         </div>
         {error && <p className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
-      </div>
-
-      <div className="glass rounded-2xl p-5">
-        <h2 className="font-medium mb-3">From GitHub</h2>
-        <div className="grid md:grid-cols-2 gap-3">
-          {(githubQuery.data || []).slice(0, 8).map((repo) => (
-            <button
-              key={repo.id}
-              onClick={() =>
-                importMutation.mutate({
-                  githubId: repo.id,
-                  fullName: repo.full_name,
-                  name: repo.name,
-                  owner: repo.owner.login,
-                  description: repo.description,
-                  defaultBranch: repo.default_branch,
-                  isPrivate: repo.private,
-                  language: repo.language,
-                  cloneUrl: repo.clone_url,
-                  htmlUrl: repo.html_url,
-                })
-              }
-              className="text-left rounded-xl border border-[var(--border)] px-4 py-3 hover:bg-white/5"
-            >
-              <div className="font-medium">{repo.full_name}</div>
-              <div className="text-xs text-[var(--muted)] mt-1 line-clamp-2">
-                {repo.description || "No description"}
-              </div>
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="space-y-3">

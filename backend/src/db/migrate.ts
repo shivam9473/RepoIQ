@@ -109,8 +109,34 @@ CREATE TABLE IF NOT EXISTS search_history (
 CREATE INDEX IF NOT EXISTS idx_search_user ON search_history(user_id, created_at DESC);
 `;
 
+/** Old demos shared one account (999001 or name-based demo:demo-dev). Wipe those sandboxes. */
+async function revokeLegacySharedDemo() {
+  const legacy = await pool.query<{ id: string; github_id: string }>(
+    `SELECT id, github_id FROM users
+     WHERE github_id = '999001'
+        OR github_id = 'demo:demo-dev'
+        OR github_id = 'demo:demo'
+        OR (auth_provider = 'demo' AND github_id NOT LIKE 'demo:sb:%' AND github_id NOT LIKE 'demo:legacy-revoked:%')`
+  );
+  for (const row of legacy.rows) {
+    await pool.query(`DELETE FROM repositories WHERE user_id = $1`, [row.id]);
+    await pool.query(
+      `UPDATE users SET
+         github_id = $2,
+         username = 'legacy-shared-demo',
+         display_name = 'Legacy shared demo (revoked)',
+         access_token = '',
+         updated_at = NOW()
+       WHERE id = $1`,
+      [row.id, `demo:legacy-revoked:${row.id}`]
+    );
+    console.log(`Revoked legacy shared demo user ${row.id} (${row.github_id})`);
+  }
+}
+
 export async function migrate() {
   await pool.query(SQL);
+  await revokeLegacySharedDemo();
   console.log("Database migrations applied");
 }
 

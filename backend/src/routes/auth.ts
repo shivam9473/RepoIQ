@@ -484,33 +484,46 @@ authRouter.get("/google/callback", async (req, res) => {
 
 authRouter.post("/demo", async (req, res) => {
   const schema = z.object({
+    /** Per-browser private id — never share across laptops. */
+    sandboxId: z.string().min(8).max(64).optional(),
+    /** Display label only; does NOT control which repos you see. */
     username: z.string().min(2).max(39).optional(),
   });
-  const { username } = schema.parse(req.body ?? {});
-  // Unique per demo name so two people don't share one sandbox by default.
-  // (Previously everyone used github_id 999001 → same user + same repos.)
-  const demoName = (
-    username?.trim() || `guest-${crypto.randomBytes(3).toString("hex")}`
+  const body = schema.parse(req.body ?? {});
+
+  // Identity is always sandboxId (browser-local). Shared names like "demo-dev"
+  // must NOT map two people onto one account.
+  const sandboxRaw = (
+    body.sandboxId?.trim() || crypto.randomBytes(10).toString("hex")
   )
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 64);
+  const sandboxId =
+    sandboxRaw.length >= 8 ? sandboxRaw : crypto.randomBytes(10).toString("hex");
+
+  const labelRaw = (body.username?.trim() || `guest-${sandboxId.slice(0, 6)}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
     .slice(0, 39);
-  const safeName = demoName.length >= 2 ? demoName : `guest-${crypto.randomBytes(3).toString("hex")}`;
+  const label = labelRaw.length >= 2 ? labelRaw : `guest-${sandboxId.slice(0, 6)}`;
 
   const user = await upsertGithubUser(
     {
-      id: `demo:${safeName}`,
-      login: safeName,
-      // null email avoids colliding with the old shared demo row's emails
+      id: `demo:sb:${sandboxId}`,
+      login: label,
       email: null,
-      avatar_url: `https://api.dicebear.com/9.x/shapes/svg?seed=${safeName}`,
-      name: safeName,
+      avatar_url: `https://api.dicebear.com/9.x/shapes/svg?seed=${sandboxId}`,
+      name: label,
     },
     "demo-token",
     "demo"
   );
 
-  res.json({ success: true, data: sessionPayload(user) });
+  res.json({
+    success: true,
+    data: { ...sessionPayload(user), sandboxId },
+  });
 });
 
 authRouter.get("/me", requireAuth, async (req, res) => {
