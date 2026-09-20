@@ -31,7 +31,9 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [demoName, setDemoName] = useState("demo-dev");
+  const [demoName, setDemoName] = useState(
+    () => `guest-${Math.random().toString(36).slice(2, 8)}`
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [providers, setProviders] = useState<Providers>({
@@ -266,6 +268,9 @@ export function LoginPage() {
           onChange={(e) => setDemoName(e.target.value)}
           className="w-full rounded-xl border border-[var(--border)] bg-black/30 px-3 py-2.5 outline-none focus:border-[var(--accent)]"
         />
+        <p className="mt-2 text-xs text-[var(--muted)]">
+          Unique name = your own empty sandbox. Same name on two devices shares that demo account.
+        </p>
         <button
           type="button"
           onClick={demoLogin}

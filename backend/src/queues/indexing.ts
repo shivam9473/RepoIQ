@@ -36,11 +36,21 @@ export async function enqueueIndexing(repositoryId: string, userId: string) {
         removeOnFail: 50,
       }
     );
+
+    // Free-tier workers sleep — ping health to wake them for pending jobs
+    const wakeUrl = (process.env.WORKER_WAKE_URL || "").replace(/\/$/, "");
+    if (wakeUrl) {
+      void fetch(`${wakeUrl}/health`).catch(() => undefined);
+    }
+
     return { queued: true as const };
   } catch (error) {
     console.warn("Queue unavailable, will rely on workers or inline fallback", error);
-    // Soft signal — workers may still pick up pending status from DB
     void redisUrl;
+    const wakeUrl = (process.env.WORKER_WAKE_URL || "").replace(/\/$/, "");
+    if (wakeUrl) {
+      void fetch(`${wakeUrl}/health`).catch(() => undefined);
+    }
     return { queued: false as const };
   }
 }

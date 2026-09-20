@@ -20,8 +20,14 @@ export async function pollPendingRepositories() {
   for (const row of result.rows) {
     if (inFlight.has(row.id)) continue;
     inFlight.add(row.id);
+    console.log(`Poller picking pending repo ${row.id}`);
     indexRepository(row.id, row.user_id)
-      .catch(() => undefined)
+      .catch((err) =>
+        console.error(
+          `Poller index failed ${row.id}`,
+          err instanceof Error ? err.message : err
+        )
+      )
       .finally(() => inFlight.delete(row.id));
   }
 }

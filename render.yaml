@@ -49,6 +49,8 @@ services:
         sync: false
       - key: GOOGLE_CALLBACK_URL
         value: https://codeatlas-api-znit.onrender.com/api/auth/google/callback
+      - key: WORKER_WAKE_URL
+        value: https://codeatlas-worker-fvrr.onrender.com
 
   - type: web
     name: codeatlas-worker

@@ -20,7 +20,7 @@ interface DbUser {
 }
 
 interface GithubUser {
-  id: number;
+  id: number | string;
   login: string;
   email: string | null;
   avatar_url: string;
@@ -487,15 +487,23 @@ authRouter.post("/demo", async (req, res) => {
     username: z.string().min(2).max(39).optional(),
   });
   const { username } = schema.parse(req.body ?? {});
-  const demoName = username || "demo-dev";
+  // Unique per demo name so two people don't share one sandbox by default.
+  // (Previously everyone used github_id 999001 → same user + same repos.)
+  const demoName = (
+    username?.trim() || `guest-${crypto.randomBytes(3).toString("hex")}`
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 39);
+  const safeName = demoName.length >= 2 ? demoName : `guest-${crypto.randomBytes(3).toString("hex")}`;
 
   const user = await upsertGithubUser(
     {
-      id: 999001,
-      login: demoName,
-      email: `${demoName}@codeatlas.local`,
-      avatar_url: `https://api.dicebear.com/9.x/shapes/svg?seed=${demoName}`,
-      name: demoName,
+      id: `demo:${safeName}`,
+      login: safeName,
+      email: `${safeName}@codeatlas.local`,
+      avatar_url: `https://api.dicebear.com/9.x/shapes/svg?seed=${safeName}`,
+      name: safeName,
     },
     "demo-token",
     "demo"
