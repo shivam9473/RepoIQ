@@ -1,6 +1,6 @@
-# CodeAtlas AI (RepoIQ) — Render Blueprint
-# Free tier limits: 1 Postgres + 1 Key Value already used by workspace.
-# Paste DATABASE_URL + REDIS_URL from existing Render resources (or Neon/Upstash).
+# CodeAtlas AI (RepoIQ) — Render Blueprint (API only on free tier)
+# Workers need a paid instance on Render — deploy separately later.
+# Reuse existing payledger-db + codeatlas-redis connection strings.
 
 services:
   - type: web
@@ -28,24 +28,5 @@ services:
         sync: false
       - key: CORS_ORIGIN
         sync: false
-      - key: REPOS_PATH
-        value: /tmp/repos
-
-  - type: worker
-    name: codeatlas-workers
-    runtime: docker
-    plan: free
-    region: oregon
-    dockerfilePath: ./workers/Dockerfile
-    dockerContext: .
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: JWT_SECRET
-        generateValue: true
       - key: REPOS_PATH
         value: /tmp/repos
