@@ -23,7 +23,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 export function LoginPage() {
-  const { setSession, token, getDemoSandboxId, resetDemoSandbox } = useAuth();
+  const { setSession, token } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [mode, setMode] = useState<Mode>("signin");
@@ -96,26 +96,26 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const sandboxId = getDemoSandboxId();
       const res = await api<{
         success: boolean;
-        data: { token: string; user: { id: string; username: string; role: string } };
+        data: {
+          token: string;
+          user: { id: string; username: string; role: string; auth_provider?: string };
+        };
       }>("/api/auth/demo", {
         method: "POST",
-        body: JSON.stringify({ sandboxId }),
+        body: JSON.stringify({}),
       });
-      setSession(res.data.token, res.data.user);
+      setSession(res.data.token, {
+        ...res.data.user,
+        auth_provider: res.data.user.auth_provider || "demo",
+      });
       navigate("/app");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Demo login failed");
     } finally {
       setLoading(false);
     }
-  }
-
-  function onResetSandbox() {
-    resetDemoSandbox();
-    setError(null);
   }
 
   return (
@@ -266,8 +266,8 @@ export function LoginPage() {
         </div>
 
         <p className="text-xs text-[var(--muted)] mb-3">
-          Demo opens a <span className="text-[var(--text)]">private sandbox on this browser only</span>.
-          Your friend on another laptop gets their own empty list — they never see your indexed repos.
+          Private sandbox for this browser. Session ends automatically after{" "}
+          <span className="text-[var(--text)]">60 minutes</span> — then it clears and starts empty again.
         </p>
         <button
           type="button"
@@ -276,14 +276,6 @@ export function LoginPage() {
           className="w-full rounded-xl border border-[var(--border)] py-3 text-sm font-medium hover:bg-white/5 disabled:opacity-60"
         >
           Continue as demo
-        </button>
-        <button
-          type="button"
-          onClick={onResetSandbox}
-          disabled={loading}
-          className="mt-2 w-full text-xs text-[var(--muted)] hover:text-[var(--text)] underline-offset-2 hover:underline"
-        >
-          Reset my demo sandbox
         </button>
       </div>
     </div>

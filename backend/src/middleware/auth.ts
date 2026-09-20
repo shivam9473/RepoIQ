@@ -17,9 +17,9 @@ declare global {
 
 const JWT_SECRET = () => process.env.JWT_SECRET || "dev-secret-change-me";
 
-export function signToken(user: AuthUser): string {
+export function signToken(user: AuthUser, expiresIn?: string): string {
   const options: SignOptions = {
-    expiresIn: (process.env.JWT_EXPIRES_IN || "7d") as SignOptions["expiresIn"],
+    expiresIn: (expiresIn || process.env.JWT_EXPIRES_IN || "7d") as SignOptions["expiresIn"],
   };
   return jwt.sign(user, JWT_SECRET(), options);
 }

@@ -90,12 +90,15 @@ function publicUser(user: DbUser) {
   };
 }
 
-function sessionPayload(user: DbUser) {
-  const token = signToken({
-    id: user.id,
-    username: user.username,
-    role: user.role,
-  });
+function sessionPayload(user: DbUser, expiresIn?: string) {
+  const token = signToken(
+    {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+    },
+    expiresIn
+  );
   return { token, user: publicUser(user) };
 }
 
@@ -483,30 +486,9 @@ authRouter.get("/google/callback", async (req, res) => {
 });
 
 authRouter.post("/demo", async (req, res) => {
-  const schema = z.object({
-    /** Per-browser private id — never share across laptops. */
-    sandboxId: z.string().min(8).max(64).optional(),
-    /** Display label only; does NOT control which repos you see. */
-    username: z.string().min(2).max(39).optional(),
-  });
-  const body = schema.parse(req.body ?? {});
-
-  // Identity is always sandboxId (browser-local). Shared names like "demo-dev"
-  // must NOT map two people onto one account.
-  const sandboxRaw = (
-    body.sandboxId?.trim() || crypto.randomBytes(10).toString("hex")
-  )
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 64);
-  const sandboxId =
-    sandboxRaw.length >= 8 ? sandboxRaw : crypto.randomBytes(10).toString("hex");
-
-  const labelRaw = (body.username?.trim() || `guest-${sandboxId.slice(0, 6)}`)
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 39);
-  const label = labelRaw.length >= 2 ? labelRaw : `guest-${sandboxId.slice(0, 6)}`;
+  // Fresh private sandbox every demo login (no shared name, no manual reset).
+  const sandboxId = crypto.randomBytes(10).toString("hex");
+  const label = `guest-${sandboxId.slice(0, 6)}`;
 
   const user = await upsertGithubUser(
     {
@@ -520,9 +502,10 @@ authRouter.post("/demo", async (req, res) => {
     "demo"
   );
 
+  // Demo sessions auto-expire after 60 minutes
   res.json({
     success: true,
-    data: { ...sessionPayload(user), sandboxId },
+    data: { ...sessionPayload(user, "60m"), sandboxId, expiresInMinutes: 60 },
   });
 });
 

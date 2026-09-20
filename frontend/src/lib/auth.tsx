@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -20,43 +21,67 @@ interface AuthContextValue {
   user: AuthUser | null;
   setSession: (token: string, user?: AuthUser | null) => void;
   logout: () => void;
-  /** Stable per-browser demo sandbox (private repos for this device only). */
-  getDemoSandboxId: () => string;
-  resetDemoSandbox: () => string;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-// v2: clears old JWTs that pointed at the shared demo-dev account
 const TOKEN_KEY = "codeatlas_token_v2";
 const USER_KEY = "codeatlas_user_v2";
-const DEMO_SANDBOX_KEY = "codeatlas_demo_sandbox_v1";
-const LEGACY_KEYS = ["codeatlas_token", "codeatlas_user"];
+const DEMO_EXPIRES_KEY = "codeatlas_demo_expires_at";
+const LEGACY_KEYS = [
+  "codeatlas_token",
+  "codeatlas_user",
+  "codeatlas_demo_sandbox_v1",
+];
+const DEMO_TTL_MS = 60 * 60 * 1000;
 
 function scrubLegacyAuth() {
   for (const key of LEGACY_KEYS) localStorage.removeItem(key);
 }
 
-function ensureDemoSandboxId(): string {
-  let id = localStorage.getItem(DEMO_SANDBOX_KEY);
-  if (!id || id.length < 8) {
-    id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
-        : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-    id = id.slice(0, 16);
-    localStorage.setItem(DEMO_SANDBOX_KEY, id);
-  }
-  return id;
+function readStoredUser(): AuthUser | null {
+  const raw = localStorage.getItem(USER_KEY);
+  return raw ? (JSON.parse(raw) as AuthUser) : null;
+}
+
+function isDemoUser(user: AuthUser | null) {
+  return user?.auth_provider === "demo" || Boolean(user?.username?.startsWith("guest-"));
+}
+
+function demoExpired(): boolean {
+  const raw = localStorage.getItem(DEMO_EXPIRES_KEY);
+  if (!raw) return false;
+  const exp = Number(raw);
+  return Number.isFinite(exp) && Date.now() >= exp;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   scrubLegacyAuth();
 
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const raw = localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  const [token, setToken] = useState<string | null>(() => {
+    const stored = localStorage.getItem(TOKEN_KEY);
+    const user = readStoredUser();
+    if (stored && isDemoUser(user) && demoExpired()) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(DEMO_EXPIRES_KEY);
+      return null;
+    }
+    return stored;
   });
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    if (!localStorage.getItem(TOKEN_KEY)) return null;
+    const u = readStoredUser();
+    if (isDemoUser(u) && demoExpired()) return null;
+    return u;
+  });
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(DEMO_EXPIRES_KEY);
+    setToken(null);
+    setUser(null);
+  }, []);
 
   const setSession = useCallback((nextToken: string, nextUser?: AuthUser | null) => {
     localStorage.setItem(TOKEN_KEY, nextToken);
@@ -64,30 +89,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (nextUser) {
       localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
       setUser(nextUser);
+      if (isDemoUser(nextUser)) {
+        localStorage.setItem(DEMO_EXPIRES_KEY, String(Date.now() + DEMO_TTL_MS));
+      } else {
+        localStorage.removeItem(DEMO_EXPIRES_KEY);
+      }
     }
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setToken(null);
-    setUser(null);
-  }, []);
-
-  const getDemoSandboxId = useCallback(() => ensureDemoSandboxId(), []);
-
-  const resetDemoSandbox = useCallback(() => {
-    localStorage.removeItem(DEMO_SANDBOX_KEY);
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setToken(null);
-    setUser(null);
-    return ensureDemoSandboxId();
-  }, []);
+  // Auto-clear demo session after 60 minutes
+  useEffect(() => {
+    if (!token || !isDemoUser(user)) return;
+    const tick = () => {
+      if (demoExpired()) logout();
+    };
+    tick();
+    const id = window.setInterval(tick, 15_000);
+    return () => window.clearInterval(id);
+  }, [token, user, logout]);
 
   const value = useMemo(
-    () => ({ token, user, setSession, logout, getDemoSandboxId, resetDemoSandbox }),
-    [token, user, setSession, logout, getDemoSandboxId, resetDemoSandbox]
+    () => ({ token, user, setSession, logout }),
+    [token, user, setSession, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
