@@ -171,6 +171,9 @@ export function RepositoriesPage() {
               <span>{repo.totalFiles} files</span>
               <span>{repo.totalChunks} chunks</span>
               {repo.language && <span>{repo.language}</span>}
+              {repo.status === "ready" && repo.totalFiles === 0 && (
+                <span className="text-amber-400">no code to index</span>
+              )}
             </div>
           </Link>
         ))}

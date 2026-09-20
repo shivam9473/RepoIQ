@@ -168,6 +168,9 @@ export const SUPPORTED_LANGUAGES = [
   "rust",
   "ruby",
   "php",
+  "html",
+  "css",
+  "markdown",
 ] as const;
 
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -195,4 +198,9 @@ export const EXTENSION_LANGUAGE_MAP: Record<string, SupportedLanguage> = {
   ".rs": "rust",
   ".rb": "ruby",
   ".php": "php",
+  ".html": "html",
+  ".htm": "html",
+  ".css": "css",
+  ".md": "markdown",
+  ".mdx": "markdown",
 };

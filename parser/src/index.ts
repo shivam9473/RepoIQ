@@ -80,6 +80,10 @@ const LANGUAGE_PATTERNS: Record<
     { kind: "class", regex: /^class\s+(\w+)/gm, nameGroup: 1 },
     { kind: "function", regex: /^(?:public\s+|private\s+|protected\s+)?function\s+(\w+)/gm, nameGroup: 1 },
   ],
+  // Static web / docs — whole-file module chunks via extractSymbols fallback
+  html: [],
+  css: [],
+  markdown: [],
 };
 
 function lineNumberAt(content: string, index: number): number {

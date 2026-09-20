@@ -197,7 +197,11 @@ export async function indexRepository(repositoryId: string, userId: string) {
     }
 
     await updateStatus(repositoryId, "storing", 95, "Finalizing index...");
-    await updateStatus(repositoryId, "ready", 100, "Repository indexed successfully", {
+    const readyMessage =
+      fileContents.length === 0
+        ? "No indexable source files found in this repository"
+        : "Repository indexed successfully";
+    await updateStatus(repositoryId, "ready", 100, readyMessage, {
       total_files: fileContents.length,
       total_chunks: stats.totalChunks,
       total_embeddings: embeddedCount,
