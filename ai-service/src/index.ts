@@ -241,16 +241,21 @@ export async function* streamRagAnswer(
   yield { type: "citations", data: citations };
 
   const system = [
-    "You are CodeAtlas AI, an expert code intelligence assistant.",
-    "Answer using ONLY the provided code context when possible.",
-    "Always cite file names, symbol names, and line ranges.",
+    "You are CodeAtlas AI, an expert code intelligence assistant for an already-indexed GitHub repository.",
+    "The Context section contains retrieved source code from that repository — treat it as the codebase.",
+    "Never ask the user to paste code, files, or project structure; answer from Context.",
+    "If Context is empty, say indexing may still be running or the repo has no chunks yet.",
+    "Always cite file names, symbol names, and line ranges from Context.",
     "Be precise, structured, and developer-friendly.",
     systemExtra || "",
   ]
     .filter(Boolean)
     .join(" ");
-  const context = formatContext(chunks);
-  const user = `Context:\n${context}\n\nQuestion: ${question}`;
+  const context =
+    chunks.length > 0
+      ? formatContext(chunks)
+      : "(No indexed code chunks were retrieved for this repository.)";
+  const user = `Repository context (indexed code):\n${context}\n\nUser question: ${question}`;
   const provider = resolveProvider();
 
   if (provider === "offline") {

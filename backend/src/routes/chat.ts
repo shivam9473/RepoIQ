@@ -64,12 +64,72 @@ chatRouter.get("/conversations/:id/messages", async (req, res) => {
   res.json({ success: true, data: result.rows });
 });
 
+function mapChunkRows(
+  rows: Array<Record<string, unknown>>,
+  score?: number
+): RagContextChunk[] {
+  return rows.map((r) => ({
+    filePath: String(r.file_path),
+    name: String(r.name),
+    kind: String(r.kind),
+    startLine: Number(r.start_line),
+    endLine: Number(r.end_line),
+    content: String(r.content || ""),
+    score,
+  }));
+}
+
+function isBroadQuestion(question: string) {
+  const q = question.toLowerCase().trim();
+  if (q.split(/\s+/).length <= 3) return true;
+  return /(architecture|structure|overview|explain|working|how does|what is|summary|pipeline|flow)/i.test(
+    q
+  );
+}
+
+/** Always-available Postgres sample so chat never gets empty context after vector memory resets. */
+async function loadRepoOverviewChunks(
+  repositoryId: string,
+  limit = 12
+): Promise<RagContextChunk[]> {
+  const result = await query(
+    `SELECT file_path, name, kind, start_line, end_line, content
+     FROM code_chunks
+     WHERE repository_id = $1
+     ORDER BY
+       CASE
+         WHEN LOWER(file_path) ~ '(^|/)(index|main|app|server|src/index|src/main)\\.' THEN 0
+         WHEN kind IN ('module', 'class') THEN 1
+         WHEN kind = 'function' THEN 2
+         ELSE 3
+       END,
+       file_path,
+       start_line
+     LIMIT $2`,
+    [repositoryId, limit]
+  );
+  return mapChunkRows(result.rows);
+}
+
+function dedupeChunks(chunks: RagContextChunk[]): RagContextChunk[] {
+  const seen = new Set<string>();
+  const out: RagContextChunk[] = [];
+  for (const c of chunks) {
+    const key = `${c.filePath}:${c.startLine}:${c.endLine}:${c.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+
 async function retrieveContext(repositoryId: string, question: string): Promise<RagContextChunk[]> {
   const embedded = await embedQuery(question);
   const hits = await searchVectors(repositoryId, embedded.embedding, 8);
 
-  if (hits.length > 0) {
-    return hits.map((h) => ({
+  const fromVectors = hits
+    .filter((h) => h.metadata?.content && String(h.metadata.content).trim().length > 0)
+    .map((h) => ({
       filePath: h.metadata.filePath,
       name: h.metadata.name,
       kind: h.metadata.kind,
@@ -78,50 +138,60 @@ async function retrieveContext(repositoryId: string, question: string): Promise<
       content: h.metadata.content,
       score: h.score,
     }));
-  }
 
-  // Fallback keyword search in Postgres
+  // Keyword search in Postgres (vectors are in-memory and wipe on Render restart)
+  const stop = new Set([
+    "the",
+    "and",
+    "for",
+    "with",
+    "this",
+    "that",
+    "from",
+    "what",
+    "how",
+    "does",
+    "code",
+    "please",
+    "explain",
+  ]);
   const words = question
     .toLowerCase()
     .split(/[^a-z0-9_]+/)
-    .filter((w) => w.length > 2)
-    .slice(0, 5);
+    .filter((w) => w.length > 2 && !stop.has(w))
+    .slice(0, 6);
 
-  if (words.length === 0) {
-    const fallback = await query(
-      `SELECT file_path, name, kind, start_line, end_line, content
-       FROM code_chunks WHERE repository_id = $1
-       ORDER BY created_at DESC LIMIT 6`,
-      [repositoryId]
+  let fromKeywords: RagContextChunk[] = [];
+  if (words.length > 0) {
+    const likeClauses = words.map(
+      (_, i) =>
+        `(LOWER(name) LIKE $${i + 2} OR LOWER(content) LIKE $${i + 2} OR LOWER(file_path) LIKE $${i + 2})`
     );
-    return fallback.rows.map((r) => ({
-      filePath: r.file_path,
-      name: r.name,
-      kind: r.kind,
-      startLine: r.start_line,
-      endLine: r.end_line,
-      content: r.content,
-    }));
+    const params = [repositoryId, ...words.map((w) => `%${w}%`)];
+    const result = await query(
+      `SELECT file_path, name, kind, start_line, end_line, content
+       FROM code_chunks
+       WHERE repository_id = $1 AND (${likeClauses.join(" OR ")})
+       LIMIT 10`,
+      params
+    );
+    fromKeywords = mapChunkRows(result.rows);
   }
 
-  const likeClauses = words.map((_, i) => `(LOWER(name) LIKE $${i + 2} OR LOWER(content) LIKE $${i + 2} OR LOWER(file_path) LIKE $${i + 2})`);
-  const params = [repositoryId, ...words.map((w) => `%${w}%`)];
-  const result = await query(
-    `SELECT file_path, name, kind, start_line, end_line, content
-     FROM code_chunks
-     WHERE repository_id = $1 AND (${likeClauses.join(" OR ")})
-     LIMIT 8`,
-    params
-  );
+  let chunks = dedupeChunks([...fromVectors, ...fromKeywords]);
 
-  return result.rows.map((r) => ({
-    filePath: r.file_path,
-    name: r.name,
-    kind: r.kind,
-    startLine: r.start_line,
-    endLine: r.end_line,
-    content: r.content,
-  }));
+  // Broad / short questions (e.g. "architecture") often match nothing by keyword —
+  // always seed with a structural overview of the indexed repo.
+  if (chunks.length === 0 || isBroadQuestion(question)) {
+    const overview = await loadRepoOverviewChunks(repositoryId, 12);
+    chunks = dedupeChunks([...chunks, ...overview]).slice(0, 14);
+  }
+
+  if (chunks.length === 0) {
+    chunks = await loadRepoOverviewChunks(repositoryId, 8);
+  }
+
+  return chunks;
 }
 
 chatRouter.post("/ask", async (req, res) => {
