@@ -501,7 +501,8 @@ authRouter.post("/demo", async (req, res) => {
     {
       id: `demo:${safeName}`,
       login: safeName,
-      email: `${safeName}@codeatlas.local`,
+      // null email avoids colliding with the old shared demo row's emails
+      email: null,
       avatar_url: `https://api.dicebear.com/9.x/shapes/svg?seed=${safeName}`,
       name: safeName,
     },
