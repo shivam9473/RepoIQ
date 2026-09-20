@@ -29,6 +29,12 @@ services:
         sync: false
       - key: REPOS_PATH
         value: /tmp/repos
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_CHAT_MODEL
+        value: gemini-2.5-flash
 
   - type: web
     name: codeatlas-worker

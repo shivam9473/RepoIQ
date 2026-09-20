@@ -11,10 +11,30 @@ export interface RagContextChunk {
   score?: number;
 }
 
+type LlmProvider = "gemini" | "openai" | "offline";
+
+function resolveProvider(): LlmProvider {
+  const forced = (process.env.AI_PROVIDER || "").toLowerCase();
+  if (forced === "gemini" && process.env.GEMINI_API_KEY) return "gemini";
+  if (forced === "openai" && process.env.OPENAI_API_KEY) return "openai";
+  if (forced === "offline") return "offline";
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  if (process.env.OPENAI_API_KEY) return "openai";
+  return "offline";
+}
+
 function getOpenAI() {
   const key = process.env.OPENAI_API_KEY;
   if (!key) return null;
   return new OpenAI({ apiKey: key });
+}
+
+function getGeminiKey() {
+  return process.env.GEMINI_API_KEY || null;
+}
+
+function geminiModel() {
+  return process.env.GEMINI_CHAT_MODEL || "gemini-2.5-flash";
 }
 
 function formatContext(chunks: RagContextChunk[]): string {
@@ -51,9 +71,113 @@ function offlineAnswer(question: string, chunks: RagContextChunk[]): string {
         `- Lines: ${c.startLine}-${c.endLine}\n` +
         `- Preview:\n\`\`\`\n${c.content.slice(0, 400)}\n\`\`\`\n`
     ),
-    "\n_Running in offline demo mode (no OPENAI_API_KEY). Add an API key for full LLM answers._",
+    "\n_Running in offline demo mode (no LLM API key). Add GEMINI_API_KEY or OPENAI_API_KEY for full answers._",
   ];
   return lines.join("\n");
+}
+
+async function geminiGenerate(system: string, user: string): Promise<string> {
+  const key = getGeminiKey();
+  if (!key) throw new Error("GEMINI_API_KEY not set");
+
+  const model = geminiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { temperature: 0.3 },
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Gemini generate failed: ${res.status} ${body}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  return data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+}
+
+async function* geminiStream(
+  system: string,
+  user: string
+): AsyncGenerator<string> {
+  const key = getGeminiKey();
+  if (!key) throw new Error("GEMINI_API_KEY not set");
+
+  const model = geminiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { temperature: 0.3 },
+    }),
+  });
+
+  if (!res.ok || !res.body) {
+    const body = await res.text();
+    throw new Error(`Gemini stream failed: ${res.status} ${body}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const json = JSON.parse(payload) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+        if (text) yield text;
+      } catch {
+        // ignore partial JSON
+      }
+    }
+  }
+}
+
+async function completeText(system: string, user: string): Promise<string> {
+  const provider = resolveProvider();
+
+  if (provider === "gemini") {
+    return geminiGenerate(system, user);
+  }
+
+  if (provider === "openai") {
+    const openai = getOpenAI();
+    if (!openai) return "";
+    const model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
+    const response = await openai.chat.completions.create({
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    });
+    return response.choices[0]?.message?.content || "";
+  }
+
+  return "";
 }
 
 export async function* streamRagAnswer(
@@ -63,6 +187,45 @@ export async function* streamRagAnswer(
 ): AsyncGenerator<{ type: "token" | "citations" | "done"; data: unknown }> {
   const citations = citationsFromChunks(chunks);
   yield { type: "citations", data: citations };
+
+  const system = [
+    "You are CodeAtlas AI, an expert code intelligence assistant.",
+    "Answer using ONLY the provided code context when possible.",
+    "Always cite file names, symbol names, and line ranges.",
+    "Be precise, structured, and developer-friendly.",
+    systemExtra || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const context = formatContext(chunks);
+  const user = `Context:\n${context}\n\nQuestion: ${question}`;
+  const provider = resolveProvider();
+
+  if (provider === "offline") {
+    const answer = offlineAnswer(question, chunks);
+    for (const word of answer.split(/(\s+)/)) {
+      yield { type: "token", data: word };
+    }
+    yield { type: "done", data: { citations } };
+    return;
+  }
+
+  if (provider === "gemini") {
+    try {
+      for await (const token of geminiStream(system, user)) {
+        yield { type: "token", data: token };
+      }
+    } catch (err) {
+      // Fallback to non-streaming if SSE fails
+      console.warn("Gemini stream failed, falling back to generateContent", err);
+      const full = await geminiGenerate(system, user);
+      for (const word of full.split(/(\s+)/)) {
+        yield { type: "token", data: word };
+      }
+    }
+    yield { type: "done", data: { citations } };
+    return;
+  }
 
   const openai = getOpenAI();
   if (!openai) {
@@ -74,29 +237,13 @@ export async function* streamRagAnswer(
     return;
   }
 
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4.1";
-  const context = formatContext(chunks);
-
+  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
   const stream = await openai.chat.completions.create({
     model,
     stream: true,
     messages: [
-      {
-        role: "system",
-        content: [
-          "You are CodeAtlas AI, an expert code intelligence assistant.",
-          "Answer using ONLY the provided code context when possible.",
-          "Always cite file names, symbol names, and line ranges.",
-          "Be precise, structured, and developer-friendly.",
-          systemExtra || "",
-        ]
-          .filter(Boolean)
-          .join(" "),
-      },
-      {
-        role: "user",
-        content: `Context:\n${context}\n\nQuestion: ${question}`,
-      },
+      { role: "system", content: system },
+      { role: "user", content: user },
     ],
   });
 
@@ -112,13 +259,12 @@ export async function generateReadme(
   repoName: string,
   chunks: RagContextChunk[]
 ): Promise<string> {
-  const openai = getOpenAI();
   const overview = chunks
     .slice(0, 20)
     .map((c) => `- ${c.filePath}: ${c.kind} ${c.name}`)
     .join("\n");
 
-  if (!openai) {
+  if (resolveProvider() === "offline") {
     return [
       `# ${repoName}`,
       "",
@@ -137,31 +283,18 @@ export async function generateReadme(
     ].join("\n");
   }
 
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4.1";
-  const response = await openai.chat.completions.create({
-    model,
-    messages: [
-      {
-        role: "system",
-        content: "Generate a clear, professional README.md from repository structure and code symbols.",
-      },
-      {
-        role: "user",
-        content: `Repository: ${repoName}\n\nSymbols:\n${overview}\n\nCode samples:\n${formatContext(chunks.slice(0, 8))}`,
-      },
-    ],
-  });
-
-  return response.choices[0]?.message?.content || "";
+  return completeText(
+    "Generate a clear, professional README.md from repository structure and code symbols.",
+    `Repository: ${repoName}\n\nSymbols:\n${overview}\n\nCode samples:\n${formatContext(chunks.slice(0, 8))}`
+  );
 }
 
 export async function generateApiDocs(chunks: RagContextChunk[]): Promise<string> {
-  const openai = getOpenAI();
   const apiLike = chunks.filter((c) =>
     /route|controller|handler|api|endpoint|router/i.test(`${c.filePath} ${c.name}`)
   );
 
-  if (!openai) {
+  if (resolveProvider() === "offline") {
     return [
       "# API Documentation",
       "",
@@ -172,27 +305,14 @@ export async function generateApiDocs(chunks: RagContextChunk[]): Promise<string
     ].join("\n");
   }
 
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4.1";
-  const response = await openai.chat.completions.create({
-    model,
-    messages: [
-      {
-        role: "system",
-        content: "Produce API documentation in Markdown from the provided handlers and routes.",
-      },
-      {
-        role: "user",
-        content: formatContext(apiLike.length ? apiLike : chunks.slice(0, 12)),
-      },
-    ],
-  });
-
-  return response.choices[0]?.message?.content || "";
+  return completeText(
+    "Produce API documentation in Markdown from the provided handlers and routes.",
+    formatContext(apiLike.length ? apiLike : chunks.slice(0, 12))
+  );
 }
 
 export async function reviewCode(chunks: RagContextChunk[]): Promise<string> {
-  const openai = getOpenAI();
-  if (!openai) {
+  if (resolveProvider() === "offline") {
     const issues = chunks.slice(0, 8).map((c, i) => {
       const suggestions: string[] = [];
       if (c.content.length > 1200) suggestions.push("Consider splitting this large symbol into smaller units.");
@@ -204,20 +324,10 @@ export async function reviewCode(chunks: RagContextChunk[]): Promise<string> {
     return ["# AI Code Review (offline heuristics)", "", ...issues].join("\n");
   }
 
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4.1";
-  const response = await openai.chat.completions.create({
-    model,
-    messages: [
-      {
-        role: "system",
-        content:
-          "Perform a constructive code review. Cover bugs, security, performance, readability, and suggest concrete improvements with file references.",
-      },
-      { role: "user", content: formatContext(chunks.slice(0, 15)) },
-    ],
-  });
-
-  return response.choices[0]?.message?.content || "";
+  return completeText(
+    "Perform a constructive code review. Cover bugs, security, performance, readability, and suggest concrete improvements with file references.",
+    formatContext(chunks.slice(0, 15))
+  );
 }
 
 export function detectDuplicates(chunks: RagContextChunk[]): Array<{
@@ -292,8 +402,7 @@ export async function generateArchitectureOverview(
     .slice(0, 10)
     .map((c) => ({ name: c.name, purpose: `Defined in ${c.filePath}` }));
 
-  const openai = getOpenAI();
-  if (!openai) {
+  if (resolveProvider() === "offline") {
     return {
       summary: `${repoName} appears organized into ${layers.length} top-level areas with ${files.length} indexed files.`,
       layers,
@@ -302,24 +411,13 @@ export async function generateArchitectureOverview(
     };
   }
 
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4.1";
-  const response = await openai.chat.completions.create({
-    model,
-    messages: [
-      {
-        role: "system",
-        content:
-          "Summarize repository architecture in 2-4 sentences. Return plain text summary only.",
-      },
-      {
-        role: "user",
-        content: `Repo: ${repoName}\nLayers: ${layers.map((l) => l.name).join(", ")}\nEntry points: ${entryPoints.join(", ")}\nModules: ${keyModules.map((m) => m.name).join(", ")}`,
-      },
-    ],
-  });
+  const summary = await completeText(
+    "Summarize repository architecture in 2-4 sentences. Return plain text summary only.",
+    `Repo: ${repoName}\nLayers: ${layers.map((l) => l.name).join(", ")}\nEntry points: ${entryPoints.join(", ")}\nModules: ${keyModules.map((m) => m.name).join(", ")}`
+  );
 
   return {
-    summary: response.choices[0]?.message?.content || "",
+    summary,
     layers,
     entryPoints: entryPoints.slice(0, 10),
     keyModules,
