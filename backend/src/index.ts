@@ -50,6 +50,7 @@ async function main() {
       _next: express.NextFunction
     ) => {
       console.error(err);
+      if (res.headersSent) return;
       res.status(500).json({
         success: false,
         error: err.message || "Internal server error",

@@ -34,7 +34,21 @@ function getGeminiKey() {
 }
 
 function geminiModel() {
-  return process.env.GEMINI_CHAT_MODEL || "gemini-2.5-flash";
+  return process.env.GEMINI_CHAT_MODEL || "gemini-3.6-flash";
+}
+
+function geminiModelCandidates(): string[] {
+  const primary = geminiModel();
+  const extras = (process.env.GEMINI_FALLBACK_MODELS ||
+    "gemini-flash-latest,gemini-3.1-flash-lite,gemini-3-flash-preview")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return [...new Set([primary, ...extras])];
+}
+
+function isRetryableGeminiStatus(status: number) {
+  return status === 429 || status === 503 || status === 500;
 }
 
 function formatContext(chunks: RagContextChunk[]): string {
@@ -80,37 +94,48 @@ async function geminiGenerate(system: string, user: string): Promise<string> {
   const key = getGeminiKey();
   if (!key) throw new Error("GEMINI_API_KEY not set");
 
-  const model = geminiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { temperature: 0.3 },
-    }),
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: user }] }],
+    generationConfig: { temperature: 0.3 },
   });
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Gemini generate failed: ${res.status} ${body}`);
+  let lastError = "Gemini generate failed";
+  for (const model of geminiModelCandidates()) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+    });
+
+    if (!res.ok) {
+      const body = await res.text();
+      lastError = `Gemini generate failed (${model}): ${res.status} ${body}`;
+      if (isRetryableGeminiStatus(res.status) || res.status === 404) {
+        console.warn(lastError);
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    return data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
   }
 
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  return data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+  throw new Error(lastError);
 }
 
-async function* geminiStream(
+async function* geminiStreamModel(
+  model: string,
   system: string,
   user: string
 ): AsyncGenerator<string> {
   const key = getGeminiKey();
   if (!key) throw new Error("GEMINI_API_KEY not set");
 
-  const model = geminiModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
   const res = await fetch(url, {
     method: "POST",
@@ -124,7 +149,7 @@ async function* geminiStream(
 
   if (!res.ok || !res.body) {
     const body = await res.text();
-    throw new Error(`Gemini stream failed: ${res.status} ${body}`);
+    throw new Error(`Gemini stream failed (${model}): ${res.status} ${body}`);
   }
 
   const reader = res.body.getReader();
@@ -147,13 +172,40 @@ async function* geminiStream(
         const json = JSON.parse(payload) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         };
-        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+        const text =
+          json.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") ||
+          "";
         if (text) yield text;
       } catch {
         // ignore partial JSON
       }
     }
   }
+}
+
+async function* geminiStream(
+  system: string,
+  user: string
+): AsyncGenerator<string> {
+  let lastError: Error | null = null;
+  for (const model of geminiModelCandidates()) {
+    try {
+      let yielded = false;
+      for await (const token of geminiStreamModel(model, system, user)) {
+        yielded = true;
+        yield token;
+      }
+      if (yielded) return;
+      // Empty stream — try next model / non-stream fallback later
+      lastError = new Error(`Gemini stream empty (${model})`);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      console.warn(lastError.message);
+      const retryable = /:\s*(429|500|503|404)\b/.test(lastError.message);
+      if (!retryable) throw lastError;
+    }
+  }
+  if (lastError) throw lastError;
 }
 
 async function completeText(system: string, user: string): Promise<string> {
@@ -211,18 +263,39 @@ export async function* streamRagAnswer(
   }
 
   if (provider === "gemini") {
+    let answered = false;
     try {
       for await (const token of geminiStream(system, user)) {
+        answered = true;
         yield { type: "token", data: token };
       }
     } catch (err) {
-      // Fallback to non-streaming if SSE fails
       console.warn("Gemini stream failed, falling back to generateContent", err);
-      const full = await geminiGenerate(system, user);
-      for (const word of full.split(/(\s+)/)) {
+    }
+
+    if (!answered) {
+      try {
+        const full = await geminiGenerate(system, user);
+        if (full.trim()) {
+          answered = true;
+          for (const word of full.split(/(\s+)/)) {
+            yield { type: "token", data: word };
+          }
+        }
+      } catch (err) {
+        console.warn("Gemini generate failed, falling back to offline answer", err);
+      }
+    }
+
+    if (!answered) {
+      const answer =
+        offlineAnswer(question, chunks) +
+        "\n\n_Note: Gemini API was temporarily unavailable (high demand). Showing indexed-code fallback._";
+      for (const word of answer.split(/(\s+)/)) {
         yield { type: "token", data: word };
       }
     }
+
     yield { type: "done", data: { citations } };
     return;
   }

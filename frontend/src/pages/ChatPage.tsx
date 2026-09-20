@@ -52,6 +52,15 @@ export function ChatPage() {
           }
           if (event.type === "citations") {
             citations = event.data as Citation[];
+            setMessages((prev) => {
+              const copy = [...prev];
+              copy[copy.length - 1] = {
+                role: "assistant",
+                content: assistant,
+                citations,
+              };
+              return copy;
+            });
           }
           if (event.type === "token") {
             assistant += String(event.data);
@@ -65,9 +74,30 @@ export function ChatPage() {
               return copy;
             });
           }
+          if (event.type === "error") {
+            const data = event.data as { message?: string };
+            if (!assistant.trim()) {
+              assistant =
+                data?.message ||
+                "AI is temporarily unavailable. Please try again.";
+            }
+            setMessages((prev) => {
+              const copy = [...prev];
+              copy[copy.length - 1] = {
+                role: "assistant",
+                content: assistant,
+                citations,
+              };
+              return copy;
+            });
+          }
           if (event.type === "done") {
             const data = event.data as { citations?: Citation[] };
             if (data?.citations) citations = data.citations;
+            if (!assistant.trim()) {
+              assistant =
+                "No answer came back from the model. Please try again in a moment.";
+            }
             setMessages((prev) => {
               const copy = [...prev];
               copy[copy.length - 1] = {
@@ -138,7 +168,11 @@ export function ChatPage() {
             >
               {msg.role === "assistant" ? (
                 <div className="prose-chat text-sm">
-                  <ReactMarkdown>{msg.content || (streaming ? "▌" : "")}</ReactMarkdown>
+                  {msg.content ? (
+                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                  ) : streaming && idx === messages.length - 1 ? (
+                    <p className="text-[var(--muted)] m-0">Generating answer…</p>
+                  ) : null}
                 </div>
               ) : (
                 <div className="text-sm whitespace-pre-wrap">{msg.content}</div>

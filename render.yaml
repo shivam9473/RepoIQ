@@ -34,7 +34,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_CHAT_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.6-flash
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-flash-latest,gemini-3.1-flash-lite,gemini-3-flash-preview
 
   - type: web
     name: codeatlas-worker

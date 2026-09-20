@@ -161,25 +161,41 @@ chatRouter.post("/ask", async (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
   res.write(`data: ${JSON.stringify({ type: "conversation", data: { conversationId } })}\n\n`);
 
   let full = "";
   let citations: unknown[] = [];
 
-  for await (const event of streamRagAnswer(body.question, chunks)) {
-    if (event.type === "token") full += String(event.data);
-    if (event.type === "citations") citations = event.data as unknown[];
-    res.write(`data: ${JSON.stringify(event)}\n\n`);
-  }
+  try {
+    for await (const event of streamRagAnswer(body.question, chunks)) {
+      if (event.type === "token") full += String(event.data);
+      if (event.type === "citations") citations = event.data as unknown[];
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    }
 
-  await query(
-    `INSERT INTO messages (conversation_id, role, content, citations)
-     VALUES ($1, 'assistant', $2, $3::jsonb)`,
-    [conversationId, full, JSON.stringify(citations)]
-  );
-  await query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [
-    conversationId,
-  ]);
+    await query(
+      `INSERT INTO messages (conversation_id, role, content, citations)
+       VALUES ($1, 'assistant', $2, $3::jsonb)`,
+      [conversationId, full, JSON.stringify(citations)]
+    );
+    await query(`UPDATE conversations SET updated_at = NOW() WHERE id = $1`, [
+      conversationId,
+    ]);
+  } catch (err) {
+    console.error("chat/ask stream failed", err);
+    const message =
+      err instanceof Error ? err.message : "Failed to generate answer";
+    if (!full.trim()) {
+      full = `Sorry — AI answer failed: ${message}`;
+      res.write(
+        `data: ${JSON.stringify({ type: "token", data: full })}\n\n`
+      );
+    }
+    res.write(
+      `data: ${JSON.stringify({ type: "error", data: { message } })}\n\n`
+    );
+  }
 
   res.write("data: [DONE]\n\n");
   res.end();
