@@ -68,10 +68,6 @@ services:
           type: keyvalue
           property: connectionString
       - key: JWT_SECRET
-        fromService:
-          name: codeatlas-api
-          type: web
-          property: envVarKey
-          envVarKey: JWT_SECRET
+        generateValue: true
       - key: REPOS_PATH
         value: /tmp/repos
