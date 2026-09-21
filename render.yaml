@@ -54,7 +54,7 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM
-        value: CodeAtlas AI <beth.t@example.com>
+        value: CodeAtlas AI <onboarding@resend.dev>
       - key: ADMIN_EMAIL
         sync: false
       - key: SMTP_HOST
