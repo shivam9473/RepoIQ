@@ -14,7 +14,7 @@ async function sendViaResend(input: {
 }) {
   const apiKey = process.env.RESEND_API_KEY!;
   const from =
-    process.env.RESEND_FROM || "CodeAtlas AI <beth.t@example.com>";
+    process.env.RESEND_FROM || "CodeAtlas AI <onboarding@resend.dev>";
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
