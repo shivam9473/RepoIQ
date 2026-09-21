@@ -14,6 +14,7 @@ import { reposRouter } from "./routes/repos.js";
 import { chatRouter } from "./routes/chat.js";
 import { insightsRouter } from "./routes/insights.js";
 import { dashboardRouter } from "./routes/dashboard.js";
+import { previewsRouter } from "./routes/previews.js";
 import { ensureIndexing } from "./queues/indexing.js";
 
 async function main() {
@@ -42,6 +43,7 @@ async function main() {
   app.use("/api/chat", chatRouter);
   app.use("/api/insights", insightsRouter);
   app.use("/api/dashboard", dashboardRouter);
+  app.use("/api/previews", previewsRouter);
 
   app.use(
     (

@@ -51,6 +51,20 @@ services:
         value: https://codeatlas-api-znit.onrender.com/api/auth/google/callback
       - key: WORKER_WAKE_URL
         value: https://codeatlas-worker-fvrr.onrender.com
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: PREVIEW_SERVICE_URL
+        sync: false
+      - key: PREVIEW_SHARED_SECRET
+        sync: false
 
   - type: web
     name: codeatlas-worker
@@ -69,3 +83,21 @@ services:
         sync: false
       - key: REPOS_PATH
         value: /tmp/repos
+
+  - type: web
+    name: codeatlas-preview
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./preview-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PREVIEW_SHARED_SECRET
+        sync: false
+      - key: PREVIEW_ROOT
+        value: /tmp/previews
+      - key: PREVIEW_PUBLIC_URL
+        sync: false

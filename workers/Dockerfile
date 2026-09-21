@@ -8,6 +8,7 @@ COPY vector-service/package.json ./vector-service/
 COPY ai-service/package.json ./ai-service/
 COPY backend/package.json ./backend/
 COPY workers/package.json ./workers/
+COPY preview-service/package.json ./preview-service/
 COPY frontend/package.json ./frontend/
 RUN npm install --workspace=@codeatlas/workers --include-workspace-root=false || npm install
 

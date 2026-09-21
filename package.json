@@ -11,6 +11,7 @@
     "ai-service",
     "backend",
     "workers",
+    "preview-service",
     "frontend"
   ],
   "scripts": {

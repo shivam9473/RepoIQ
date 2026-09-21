@@ -107,6 +107,24 @@ CREATE TABLE IF NOT EXISTS search_history (
 );
 
 CREATE INDEX IF NOT EXISTS idx_search_user ON search_history(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS live_previews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  repository_id UUID NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_token TEXT NOT NULL UNIQUE,
+  preview_url TEXT,
+  error_message TEXT,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_previews_repo_user
+  ON live_previews(repository_id, user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_live_previews_status
+  ON live_previews(status, expires_at);
 `;
 
 /** Old demos shared one account (999001 or name-based demo:demo-dev). Wipe those sandboxes. */

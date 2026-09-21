@@ -4,7 +4,7 @@ import Editor from "@monaco-editor/react";
 import { useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { MessageSquare, Network, RefreshCw, Sparkles } from "lucide-react";
+import { MessageSquare, Network, RefreshCw, Sparkles, MonitorPlay } from "lucide-react";
 
 interface Repo {
   id: string;
@@ -112,6 +112,12 @@ export function RepositoryDetailPage() {
             className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2 text-sm hover:bg-white/5"
           >
             <Network size={14} /> Insights
+          </Link>
+          <Link
+            to={`/app/repos/${id}/live`}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2 text-sm hover:bg-white/5"
+          >
+            <MonitorPlay size={14} /> Live
           </Link>
         </div>
       </div>

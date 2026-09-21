@@ -9,6 +9,7 @@ import { RepositoriesPage } from "./pages/RepositoriesPage";
 import { RepositoryDetailPage } from "./pages/RepositoryDetailPage";
 import { ChatPage } from "./pages/ChatPage";
 import { InsightsPage } from "./pages/InsightsPage";
+import { LivePreviewPage } from "./pages/LivePreviewPage";
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
@@ -35,6 +36,7 @@ export function App() {
         <Route path="repos/:id" element={<RepositoryDetailPage />} />
         <Route path="repos/:id/chat" element={<ChatPage />} />
         <Route path="repos/:id/insights" element={<InsightsPage />} />
+        <Route path="repos/:id/live" element={<LivePreviewPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
