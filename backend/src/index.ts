@@ -14,6 +14,7 @@ import { reposRouter } from "./routes/repos.js";
 import { chatRouter } from "./routes/chat.js";
 import { insightsRouter } from "./routes/insights.js";
 import { dashboardRouter } from "./routes/dashboard.js";
+import { ensureIndexing } from "./queues/indexing.js";
 
 async function main() {
   await migrate();
@@ -57,6 +58,8 @@ async function main() {
       });
     }
   );
+
+  await ensureIndexing();
 
   const port = Number(process.env.BACKEND_PORT || 4000);
   app.listen(port, () => {

@@ -1,26 +1,45 @@
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { QUEUE_NAMES } from "@codeatlas/shared";
+import { startIndexingFallback } from "../indexing/fallback.js";
 
 let connection: Redis | null = null;
 let indexingQueue: Queue | null = null;
 
-export function getRedis() {
+function getRedis() {
+  const url = process.env.REDIS_URL;
+  if (!url) {
+    throw new Error("REDIS_URL is not set");
+  }
   if (!connection) {
-    connection = new Redis(process.env.REDIS_URL || "redis://localhost:6379", {
-      maxRetriesPerRequest: null,
+    connection = new Redis(url, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2500,
+      enableOfflineQueue: false,
+      lazyConnect: true,
+      retryStrategy: () => null,
     });
   }
   return connection;
 }
 
-export function getIndexingQueue() {
+function getIndexingQueue() {
   if (!indexingQueue) {
     indexingQueue = new Queue(QUEUE_NAMES.INDEXING, {
       connection: getRedis(),
     });
   }
   return indexingQueue;
+}
+
+function resetRedis() {
+  try {
+    connection?.disconnect();
+  } catch {
+    // ignore
+  }
+  connection = null;
+  indexingQueue = null;
 }
 
 async function wakeWorker() {
@@ -34,8 +53,16 @@ async function wakeWorker() {
 }
 
 export async function enqueueIndexing(repositoryId: string, userId: string) {
-  const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+  if (!process.env.REDIS_URL) {
+    startIndexingFallback();
+    return { queued: false as const, fallback: true as const };
+  }
+
   try {
+    const redis = getRedis();
+    if (redis.status !== "ready") {
+      await redis.connect();
+    }
     const queue = getIndexingQueue();
     await queue.add(
       "index-repository",
@@ -47,13 +74,38 @@ export async function enqueueIndexing(repositoryId: string, userId: string) {
         removeOnFail: 50,
       }
     );
-
     wakeWorker();
-    return { queued: true as const };
+    return { queued: true as const, fallback: false as const };
   } catch (error) {
-    console.warn("Queue unavailable, will rely on workers or inline fallback", error);
-    void redisUrl;
+    console.warn(
+      "Redis queue unavailable, indexing inside the API instead",
+      error instanceof Error ? error.message : error
+    );
+    resetRedis();
     wakeWorker();
-    return { queued: false as const };
+    startIndexingFallback();
+    return { queued: false as const, fallback: true as const };
+  }
+}
+
+export async function ensureIndexing() {
+  if (!process.env.REDIS_URL) {
+    startIndexingFallback();
+    return;
+  }
+
+  try {
+    const redis = getRedis();
+    if (redis.status !== "ready") {
+      await redis.connect();
+    }
+    await redis.ping();
+  } catch (error) {
+    console.warn(
+      "Redis ping failed, indexing inside the API instead",
+      error instanceof Error ? error.message : error
+    );
+    resetRedis();
+    startIndexingFallback();
   }
 }
