@@ -21,6 +21,18 @@ type PreviewRow = {
   updated_at: Date;
 };
 
+function readablePreviewError(message: string | null) {
+  if (!message) return null;
+  if (
+    message.includes("<!DOCTYPE") ||
+    message.includes("<html") ||
+    /502|Bad Gateway|currently unavailable/i.test(message)
+  ) {
+    return "Preview service was asleep (502). Request again in about a minute.";
+  }
+  return message.length > 400 ? `${message.slice(0, 400)}…` : message;
+}
+
 function mapPreview(row: PreviewRow) {
   const expiresAt = row.expires_at?.toISOString() ?? null;
   const remainingMs =
@@ -32,7 +44,7 @@ function mapPreview(row: PreviewRow) {
     repositoryId: row.repository_id,
     status: row.status,
     previewUrl: row.preview_url,
-    errorMessage: row.error_message,
+    errorMessage: readablePreviewError(row.error_message),
     expiresAt,
     remainingMs,
     createdAt: row.created_at.toISOString(),
@@ -110,28 +122,42 @@ async function startPreviewBuild(previewId: string) {
   );
 
   const apiUrl = (process.env.API_URL || "http://localhost:4000").replace(/\/$/, "");
+  const payload = JSON.stringify({
+    previewId: row.id,
+    cloneUrl: row.clone_url,
+    accessToken:
+      row.access_token && row.access_token !== "demo-token"
+        ? row.access_token
+        : undefined,
+    callbackUrl: `${apiUrl}/api/previews/internal/status`,
+    ttlSeconds: 300,
+  });
+
   try {
-    const res = await fetch(`${base}/build`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${secret}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        previewId: row.id,
-        cloneUrl: row.clone_url,
-        accessToken:
-          row.access_token && row.access_token !== "demo-token"
-            ? row.access_token
-            : undefined,
-        callbackUrl: `${apiUrl}/api/previews/internal/status`,
-        ttlSeconds: 300,
-      }),
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(text || `Preview build HTTP ${res.status}`);
+    let lastError = "Preview build failed";
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        await fetch(`${base}/health`).catch(() => undefined);
+        const res = await fetch(`${base}/build`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${secret}`,
+            "Content-Type": "application/json",
+          },
+          body: payload,
+        });
+        if (res.ok) return;
+        const text = await res.text();
+        lastError =
+          readablePreviewError(text) || `Preview build HTTP ${res.status}`;
+        if (res.status !== 502 && res.status !== 503) break;
+      } catch (error) {
+        lastError =
+          error instanceof Error ? error.message : "Preview build failed";
+      }
+      await new Promise((resolve) => setTimeout(resolve, 12_000));
     }
+    throw new Error(lastError);
   } catch (error) {
     await query(
       `UPDATE live_previews

@@ -1,25 +1,39 @@
-# Keep Render free-tier API + worker awake so new visitors don't wait ~1 min cold starts.
-# Render sleeps after ~15m idle; ping every 10m.
+# Render free tier sleeps after ~15 minutes with no traffic.
+# Ping every 5 minutes so API, worker, and preview stay awake.
 name: Keepalive
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 4
     steps:
-      - name: Wake API + worker
+      - name: Wake API, worker, and preview
         run: |
-          set -e
-          for url in \
-            "https://codeatlas-api-znit.onrender.com/health" \
+          set -u
+          urls=(
+            "https://codeatlas-api-znit.onrender.com/health"
             "https://codeatlas-worker-fvrr.onrender.com/health"
-          do
+            "https://codeatlas-preview.onrender.com/health"
+          )
+          fail=0
+          for url in "${urls[@]}"; do
             echo "GET $url"
-            curl -fsS --max-time 90 "$url" || echo "warn: $url failed (may still be waking)"
-            echo
+            if curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --max-time 90 "$url"; then
+              echo
+              echo "ok $url"
+            else
+              echo
+              echo "warn: $url failed"
+              fail=1
+            fi
           done
+          exit "$fail"
