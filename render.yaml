@@ -51,6 +51,12 @@ services:
         value: https://codeatlas-api-znit.onrender.com/api/auth/google/callback
       - key: WORKER_WAKE_URL
         value: https://codeatlas-worker-fvrr.onrender.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        value: CodeAtlas AI <beth.t@example.com>
+      - key: ADMIN_EMAIL
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -58,8 +64,6 @@ services:
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
-        sync: false
-      - key: ADMIN_EMAIL
         sync: false
       - key: PREVIEW_SERVICE_URL
         sync: false
