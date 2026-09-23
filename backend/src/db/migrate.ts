@@ -162,20 +162,31 @@ async function revokeLegacySharedDemo() {
   }
 }
 
-/** Promote ADMIN_EMAIL account to admin on boot (idempotent). */
+/** Promote admin accounts on boot (email and/or username). */
 async function seedAdminFromEnv() {
   const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  if (!email) return;
+  const username = (
+    process.env.ADMIN_USERNAME ||
+    (email.includes("@") ? email.split("@")[0] : "") ||
+    "shivam9473"
+  )
+    .trim()
+    .toLowerCase();
+
   const result = await pool.query(
     `UPDATE users
      SET role = 'admin', updated_at = NOW()
-     WHERE LOWER(email) = $1 AND role IS DISTINCT FROM 'admin'
-     RETURNING id, username, email`,
-    [email]
+     WHERE role IS DISTINCT FROM 'admin'
+       AND (
+         ($1 <> '' AND LOWER(COALESCE(email, '')) = $1)
+         OR LOWER(username) = $2
+       )
+     RETURNING id, username, email, role`,
+    [email, username]
   );
-  if (result.rows[0]) {
+  for (const row of result.rows) {
     console.log(
-      `Promoted ADMIN_EMAIL user to admin: ${result.rows[0].email} (${result.rows[0].username})`
+      `Promoted admin user: ${row.username} (${row.email || "no-email"})`
     );
   }
 }

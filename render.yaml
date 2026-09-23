@@ -57,6 +57,8 @@ services:
         value: CodeAtlas AI <onboarding@resend.dev>
       - key: ADMIN_EMAIL
         sync: false
+      - key: ADMIN_USERNAME
+        value: shivam9473
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

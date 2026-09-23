@@ -10,13 +10,20 @@ COPY backend/package.json ./backend/
 COPY workers/package.json ./workers/
 COPY preview-service/package.json ./preview-service/
 COPY frontend/package.json ./frontend/
-RUN npm install --workspace=@codeatlas/backend --include-workspace-root=false || npm install
+RUN npm install
 
 FROM node:20-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build -w shared && npm run build -w parser && npm run build -w embedding-service && npm run build -w vector-service && npm run build -w ai-service && npm run build -w backend
+# Empty VITE_API_URL => same-origin /api (Admin UI served from this API when Netlify is paused)
+RUN npm run build -w shared \
+ && npm run build -w parser \
+ && npm run build -w embedding-service \
+ && npm run build -w vector-service \
+ && npm run build -w ai-service \
+ && npm run build -w backend \
+ && VITE_API_URL= npm run build -w frontend
 
 FROM node:20-alpine
 WORKDIR /app

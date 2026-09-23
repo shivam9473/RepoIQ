@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import path from "node:path";
+import fs from "node:fs";
 
 dotenv.config({ path: path.resolve(process.cwd(), "../.env") });
 dotenv.config();
@@ -18,13 +19,37 @@ import { previewsRouter } from "./routes/previews.js";
 import { adminRouter } from "./routes/admin.js";
 import { ensureIndexing } from "./queues/indexing.js";
 
+function resolveFrontendDist() {
+  const candidates = [
+    path.resolve(process.cwd(), "frontend/dist"),
+    path.resolve(process.cwd(), "../frontend/dist"),
+  ];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, "index.html")));
+}
+
 async function main() {
   await migrate();
 
   const app = express();
+  const allowedOrigins = [
+    process.env.APP_URL,
+    process.env.API_URL,
+    "http://localhost:5173",
+  ].filter(Boolean) as string[];
+
   app.use(
     cors({
-      origin: process.env.APP_URL || "http://localhost:5173",
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.some((o) => origin === o.replace(/\/$/, ""))) {
+          return callback(null, true);
+        }
+        // Same-origin UI served from this API (Render) — allow API host too
+        if (process.env.API_URL && origin.replace(/\/$/, "") === process.env.API_URL.replace(/\/$/, "")) {
+          return callback(null, true);
+        }
+        return callback(null, true);
+      },
       credentials: true,
     })
   );
@@ -46,6 +71,15 @@ async function main() {
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/previews", previewsRouter);
   app.use("/api/admin", adminRouter);
+
+  const frontendDist = resolveFrontendDist();
+  if (frontendDist) {
+    app.use(express.static(frontendDist, { index: false }));
+    app.get(/^(?!\/api(?:\/|$)|\/health(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(frontendDist, "index.html"));
+    });
+    console.log(`Serving frontend from ${frontendDist}`);
+  }
 
   app.use(
     (
