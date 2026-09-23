@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { query } from "../db/pool.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendAdminPreviewRequestEmail } from "../utils/mail.js";
+import { isPreviewAutoApprove } from "../utils/settings.js";
 
 export const previewsRouter = Router();
 
@@ -203,6 +204,22 @@ previewsRouter.post("/:repoId/request", requireAuth, async (req, res) => {
   );
   const preview = inserted.rows[0];
 
+  // Automatic path: admin enabled auto-approve (or PREVIEW_AUTO_APPROVE=true)
+  if (await isPreviewAutoApprove()) {
+    const approved = await approvePreviewById(preview.id);
+    const refreshed = await query<PreviewRow>(
+      `SELECT * FROM live_previews WHERE id = $1`,
+      [preview.id]
+    );
+    return res.status(201).json({
+      success: true,
+      data: mapPreview(refreshed.rows[0] || preview),
+      emailSent: false,
+      autoApproved: approved.ok,
+    });
+  }
+
+  // Manual path: email link + Admin dashboard Approve/Deny
   const mail = await sendAdminPreviewRequestEmail({
     previewId: preview.id,
     adminToken,
@@ -215,6 +232,7 @@ previewsRouter.post("/:repoId/request", requireAuth, async (req, res) => {
     success: true,
     data: mapPreview(preview),
     emailSent: mail.sent,
+    autoApproved: false,
   });
 });
 
@@ -232,23 +250,30 @@ previewsRouter.get("/:repoId/status", requireAuth, async (req, res) => {
   res.json({ success: true, data: mapPreview(row) });
 });
 
-previewsRouter.get("/admin/approve/:token", async (req, res) => {
+/** Shared approve used by email link + Admin dashboard. */
+export async function approvePreviewById(previewId: string): Promise<
+  { ok: true; message: string } | { ok: false; status: number; message: string }
+> {
   const result = await query<PreviewRow>(
-    `SELECT * FROM live_previews WHERE admin_token = $1`,
-    [req.params.token]
+    `SELECT * FROM live_previews WHERE id = $1`,
+    [previewId]
   );
   const row = result.rows[0];
   if (!row) {
-    return res.status(404).send("Invalid or expired approval link.");
+    return { ok: false, status: 404, message: "Preview not found" };
   }
   if (row.status === "denied") {
-    return res.send("This request was already denied.");
+    return { ok: false, status: 400, message: "This request was already denied" };
   }
   if (["approved", "building", "live"].includes(row.status)) {
-    return res.send("Already approved. Preview is building or live.");
+    return { ok: true, message: "Already approved. Preview is building or live." };
   }
   if (row.status !== "pending") {
-    return res.send(`Cannot approve from status: ${row.status}`);
+    return {
+      ok: false,
+      status: 400,
+      message: `Cannot approve from status: ${row.status}`,
+    };
   }
 
   // Safety window while building; reset to 5 minutes when status becomes live.
@@ -261,26 +286,62 @@ previewsRouter.get("/admin/approve/:token", async (req, res) => {
   );
 
   void startPreviewBuild(row.id);
+  return {
+    ok: true,
+    message:
+      "Approved. Preview is building now and will stay live for 5 minutes after it becomes ready.",
+  };
+}
 
-  res.send(
-    "Approved. Preview is building now and will stay live for 5 minutes after it becomes ready."
-  );
-});
-
-previewsRouter.get("/admin/deny/:token", async (req, res) => {
+export async function denyPreviewById(previewId: string): Promise<
+  { ok: true; message: string } | { ok: false; status: number; message: string }
+> {
   const result = await query(
     `UPDATE live_previews
      SET status = 'denied', updated_at = NOW()
-     WHERE admin_token = $1 AND status = 'pending'
+     WHERE id = $1 AND status = 'pending'
      RETURNING id`,
+    [previewId]
+  );
+  if (!result.rows[0]) {
+    return {
+      ok: false,
+      status: 404,
+      message: "Preview not found or already handled",
+    };
+  }
+  return { ok: true, message: "Denied. The user will see this request was rejected." };
+}
+
+previewsRouter.get("/admin/approve/:token", async (req, res) => {
+  const result = await query<{ id: string }>(
+    `SELECT id FROM live_previews WHERE admin_token = $1`,
+    [req.params.token]
+  );
+  if (!result.rows[0]) {
+    return res.status(404).send("Invalid or expired approval link.");
+  }
+  const out = await approvePreviewById(result.rows[0].id);
+  if (!out.ok) {
+    return res.status(out.status).send(out.message);
+  }
+  res.send(out.message);
+});
+
+previewsRouter.get("/admin/deny/:token", async (req, res) => {
+  const result = await query<{ id: string }>(
+    `SELECT id FROM live_previews WHERE admin_token = $1`,
     [req.params.token]
   );
   if (!result.rows[0]) {
     return res.status(404).send("Invalid link or request already handled.");
   }
-  res.send("Denied. The user will see this request was rejected.");
+  const out = await denyPreviewById(result.rows[0].id);
+  if (!out.ok) {
+    return res.status(out.status).send(out.message);
+  }
+  res.send(out.message);
 });
-
 previewsRouter.post("/internal/status", async (req, res) => {
   const secret = process.env.PREVIEW_SHARED_SECRET || "";
   const header = req.headers.authorization || "";

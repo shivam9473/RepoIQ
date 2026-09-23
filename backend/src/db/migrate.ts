@@ -125,6 +125,16 @@ CREATE INDEX IF NOT EXISTS idx_live_previews_repo_user
   ON live_previews(repository_id, user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_live_previews_status
   ON live_previews(status, expires_at);
+
+CREATE TABLE IF NOT EXISTS system_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO system_settings (key, value)
+VALUES ('preview_auto_approve', 'false')
+ON CONFLICT (key) DO NOTHING;
 `;
 
 /** Old demos shared one account (999001 or name-based demo:demo-dev). Wipe those sandboxes. */
@@ -152,9 +162,28 @@ async function revokeLegacySharedDemo() {
   }
 }
 
+/** Promote ADMIN_EMAIL account to admin on boot (idempotent). */
+async function seedAdminFromEnv() {
+  const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  if (!email) return;
+  const result = await pool.query(
+    `UPDATE users
+     SET role = 'admin', updated_at = NOW()
+     WHERE LOWER(email) = $1 AND role IS DISTINCT FROM 'admin'
+     RETURNING id, username, email`,
+    [email]
+  );
+  if (result.rows[0]) {
+    console.log(
+      `Promoted ADMIN_EMAIL user to admin: ${result.rows[0].email} (${result.rows[0].username})`
+    );
+  }
+}
+
 export async function migrate() {
   await pool.query(SQL);
   await revokeLegacySharedDemo();
+  await seedAdminFromEnv();
   console.log("Database migrations applied");
 }
 

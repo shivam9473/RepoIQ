@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { api } from "./api";
 
 interface AuthUser {
   id: string;
@@ -14,6 +15,7 @@ interface AuthUser {
   role?: string;
   avatar_url?: string | null;
   auth_provider?: string | null;
+  email?: string | null;
 }
 
 interface AuthContextValue {
@@ -96,6 +98,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
   }, []);
+
+  // Keep role fresh (ADMIN_EMAIL promote / admin role changes).
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const me = await api<{ success: boolean; data: AuthUser }>("/api/auth/me", {
+          token,
+        });
+        if (cancelled || !me.data) return;
+        localStorage.setItem(USER_KEY, JSON.stringify(me.data));
+        setUser(me.data);
+      } catch {
+        // leave cached session; 401 handled by pages
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   // Auto-clear demo session after 60 minutes
   useEffect(() => {

@@ -4,18 +4,23 @@ import {
   LayoutDashboard,
   GitBranch,
   LogOut,
+  Shield,
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import clsx from "clsx";
 
-const links = [
-  { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/app/repos", label: "Repositories", icon: GitBranch },
-];
-
 export function AppShell() {
   const { user, logout } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  const links = [
+    { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
+    { to: "/app/repos", label: "Repositories", icon: GitBranch },
+    ...(isAdmin
+      ? [{ to: "/app/admin", label: "Admin", icon: Shield, end: false as boolean | undefined }]
+      : []),
+  ];
 
   return (
     <div className="min-h-screen grid grid-cols-[240px_1fr]">
@@ -31,7 +36,9 @@ export function AppShell() {
             >
               CodeAtlas AI
             </div>
-            <div className="text-xs text-[var(--muted)]">Code Intelligence</div>
+            <div className="text-xs text-[var(--muted)]">
+              {isAdmin ? "Admin access" : "Code Intelligence"}
+            </div>
           </div>
         </div>
 
@@ -60,7 +67,9 @@ export function AppShell() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-sm truncate">{user?.username || "Developer"}</div>
-              <div className="text-xs text-[var(--muted)]">Signed in</div>
+              <div className="text-xs text-[var(--muted)]">
+                {isAdmin ? "Signed in · admin" : "Signed in"}
+              </div>
             </div>
             <button
               onClick={logout}
