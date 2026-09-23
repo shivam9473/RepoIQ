@@ -66,14 +66,12 @@ export function LandingPage() {
             >
               Launch platform <ArrowRight size={16} />
             </Link>
-            <a
-              href="https://github.com/shivam9473/RepoIQ"
-              target="_blank"
-              rel="noreferrer"
+            <Link
+              to="/login"
               className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm border border-[var(--border)] hover:bg-white/5"
             >
-              View repository
-            </a>
+              Sign in to try
+            </Link>
           </motion.div>
         </div>
 

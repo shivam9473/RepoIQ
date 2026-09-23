@@ -2,8 +2,6 @@
 
 AI-powered Code Intelligence Platform for understanding large codebases with RAG, AST-aware parsing, vector embeddings, and semantic search.
 
-**Repository:** [shivam9473/RepoIQ](https://github.com/shivam9473/RepoIQ)
-
 ## Features
 
 - GitHub OAuth + demo login
