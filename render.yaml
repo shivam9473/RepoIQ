@@ -58,7 +58,7 @@ services:
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_USERNAME
-        value: shivam9473
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

@@ -1,0 +1,32 @@
+# Secrets / local env
+.env
+.env.local
+.env.*.local
+*.pem
+*.p12
+*.key
+credentials*.json
+service-account*.json
+
+# Dependencies & build
+node_modules/
+**/dist/
+**/build/
+.turbo/
+*.tsbuildinfo
+
+# Logs / OS / IDE
+logs/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local runtime data
+repos/
+previews/
+.tmp/
+.cache/
+coverage/

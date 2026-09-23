@@ -162,16 +162,11 @@ async function revokeLegacySharedDemo() {
   }
 }
 
-/** Promote admin accounts on boot (email and/or username). */
+/** Promote admin accounts on boot from env only (no hardcoded personal identity). */
 async function seedAdminFromEnv() {
   const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const username = (
-    process.env.ADMIN_USERNAME ||
-    (email.includes("@") ? email.split("@")[0] : "") ||
-    "shivam9473"
-  )
-    .trim()
-    .toLowerCase();
+  const username = (process.env.ADMIN_USERNAME || "").trim().toLowerCase();
+  if (!email && !username) return;
 
   const result = await pool.query(
     `UPDATE users
@@ -179,7 +174,7 @@ async function seedAdminFromEnv() {
      WHERE role IS DISTINCT FROM 'admin'
        AND (
          ($1 <> '' AND LOWER(COALESCE(email, '')) = $1)
-         OR LOWER(username) = $2
+         OR ($2 <> '' AND LOWER(username) = $2)
        )
      RETURNING id, username, email, role`,
     [email, username]
