@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowRight, Code2, Network, Search } from "lucide-react";
+import { Code2, Network, Search } from "lucide-react";
 
 export function LandingPage() {
   return (
@@ -64,7 +64,7 @@ export function LandingPage() {
               to="/login"
               className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-[#041018] bg-[linear-gradient(135deg,#3dd6c6,#7be7dc)]"
             >
-              Launch platform <ArrowRight size={16} />
+              Import repository
             </Link>
             <Link
               to="/login"
