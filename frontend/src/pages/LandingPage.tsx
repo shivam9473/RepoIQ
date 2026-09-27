@@ -66,12 +66,6 @@ export function LandingPage() {
             >
               Import repository
             </Link>
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm border border-[var(--border)] hover:bg-white/5"
-            >
-              Sign in to try
-            </Link>
           </motion.div>
         </div>
 
